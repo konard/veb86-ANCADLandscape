@@ -281,12 +281,16 @@ if ($RunInstall -and $failures.Count -eq 0) {
     )
 
     $savedAppData = $env:APPDATA
+    $savedOutputEncoding = [Console]::OutputEncoding
     try {
+        # install.cmd switches the console to UTF-8 (chcp 65001).
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
         $env:APPDATA = $appData
 
         function Invoke-Cmd([string]$Script) {
-            # Input from NUL makes the final 'pause' return immediately.
-            & cmd.exe /d /c "`"$(Join-Path $extracted $Script)`" < nul"
+            # Input from NUL makes the final 'pause' return immediately. The script output goes
+            # to the log only, so that the function returns just the exit code.
+            & cmd.exe /d /c "`"$(Join-Path $extracted $Script)`" < nul" | Out-Host
             return $LASTEXITCODE
         }
 
@@ -322,6 +326,7 @@ if ($RunInstall -and $failures.Count -eq 0) {
     }
     finally {
         $env:APPDATA = $savedAppData
+        [Console]::OutputEncoding = $savedOutputEncoding
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
