@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Модульные тесты вычислительной части плагина (парсинг высот, дедупликация, триангуляция,
+    фильтрация длинных рёбер). Эта логика не зависит от API AutoCAD, поэтому исходные файлы
+    подключаются ссылками и тесты запускаются на любой ОС без установленного AutoCAD.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Разрешаем запуск на более новой среде .NET, если .NET 8 не установлен. -->
+    <RollForward>Major</RollForward>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\ANCADLandscape\Core\*.cs" Link="Linked\Core\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\ANCADLandscape\Extractors\ElevationParser.cs" Link="Linked\Extractors\ElevationParser.cs" />
+    <Compile Include="..\..\src\ANCADLandscape\TinSurfaceBuilder.cs" Link="Linked\TinSurfaceBuilder.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Точки тестового чертежа examples/sample-survey-points.dxf для сквозной проверки на «реальных» данных. -->
+    <None Include="..\..\examples\sample-survey-points.csv" Link="Data\sample-survey-points.csv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Delaunator" Version="1.0.11" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>
