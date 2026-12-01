@@ -50,6 +50,11 @@ src/ANCADLandscape/
     PointExtractorRegistry.cs        набор стратегий, фильтр выбора, обход выбранных объектов
 tests/ANCADLandscape.Tests/          модульные тесты (xUnit) логики, не зависящей от AutoCAD
 examples/                            тестовый чертёж с коридорной съёмкой и скрипт его генерации
+installer_acad/PackageContents.xml   описание пакета ANCADLandscape.bundle для автозагрузки AutoCAD 2020–2024
+installer_manual/                    INSTALL.md, install.cmd, uninstall.cmd — ручная установка в профиль пользователя
+scripts/package-release.ps1          сборка архивов релиза в release/v<версия>/
+scripts/test-release-package.ps1     проверка состава архивов (и, с ключом -RunInstall, установки/удаления)
+.github/workflows/build.yml          CI: сборка, тесты, упаковка, проверка и публикация релиза
 ```
 
 ### Добавление нового типа объектов
@@ -88,12 +93,53 @@ dotnet build src/ANCADLandscape/ANCADLandscape.csproj -c Release
 dotnet test tests/ANCADLandscape.Tests/ANCADLandscape.Tests.csproj
 ```
 
-## Загрузка в AutoCAD и запуск
+## Установка (AutoCAD 2020–2024)
+
+### Ручная установка без инсталлятора (рекомендуется)
+
+В каждом [выпуске](https://github.com/veb86/ANCADLandscape/releases) есть архив
+`ANCADLandscape-manual-install-v<версия>.zip`. Он устанавливается **без прав администратора** — все файлы
+размещаются только в профиле пользователя (`%APPDATA%`):
+
+* AutoCAD 2020–2024 — `%APPDATA%\Autodesk\ApplicationPlugins\ANCADLandscape.bundle`, плагин загружается
+  автоматически при запуске AutoCAD (механизм Autoloader, файл `PackageContents.xml`).
+
+Порядок установки:
+
+1. Закройте AutoCAD, скачайте архив и в свойствах файла установите флажок «Разблокировать».
+2. Распакуйте архив и запустите `install.cmd` (или скопируйте папку `AppData` из архива в `%USERPROFILE%`
+   с объединением папок).
+3. Запустите AutoCAD и выполните команду `BUILDTIN`.
+
+Удаление — `uninstall.cmd` из того же архива (или удаление папки
+`%APPDATA%\Autodesk\ApplicationPlugins\ANCADLandscape.bundle`). Подробная инструкция —
+[`installer_manual/INSTALL.md`](installer_manual/INSTALL.md) (она же лежит в архиве).
+
+Структура архива:
+
+```text
+ANCADLandscape-manual-install-v<версия>.zip
+├── INSTALL.md
+├── install.cmd
+├── uninstall.cmd
+└── AppData/Roaming/Autodesk/ApplicationPlugins/ANCADLandscape.bundle/
+    ├── PackageContents.xml
+    └── Contents/AutoCAD2020-2024/
+        ├── ANCADLandscape.dll
+        └── DelaunatorSharp.dll
+```
+
+Архив `ANCADLandscape-AutoCAD2020-2024-v<версия>.zip` содержит только DLL — для подключения командой `NETLOAD`.
+
+### Загрузка вручную командой NETLOAD
 
 1. Скопируйте `ANCADLandscape.dll` и `DelaunatorSharp.dll` в одну папку (лучше — в доверенную, см. `TRUSTEDPATHS`;
    иначе AutoCAD покажет предупреждение безопасности при загрузке).
 2. В AutoCAD выполните команду `NETLOAD` и выберите `ANCADLandscape.dll`.
-3. Выполните команду `BUILDTIN`:
+
+## Запуск
+
+Выполните команду `BUILDTIN`:
 
 ```
 Команда: BUILDTIN
@@ -114,5 +160,30 @@ dotnet test tests/ANCADLandscape.Tests/ANCADLandscape.Tests.csproj
 с форматированием), 3 текста без числа и 1 дубликат в плане. Без ограничения длины ребра на вогнутой стороне
 коридора образуются длинные перемычки; с лимитом 15 они отбрасываются (это же проверяет тест `SampleSurveyTests` на точках из `examples/sample-survey-points.csv`).
 
-Чтобы плагин загружался автоматически, можно добавить `(command "_NETLOAD" "C:/путь/ANCADLandscape.dll")`
-в `acaddoc.lsp` или зарегистрировать его через механизм Autoloader (`PackageContents.xml`).
+## Выпуск релиза
+
+Релизы собираются GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)) на Windows:
+сборка плагина, модульные тесты, упаковка архивов (`scripts/package-release.ps1`) и их проверка
+(`scripts/test-release-package.ps1 -RunInstall` — состав архивов, `PackageContents.xml`, контрольные суммы,
+а также реальный запуск `install.cmd`/`uninstall.cmd` на временном `%APPDATA%`).
+
+Чтобы выпустить новую версию:
+
+1. Увеличьте `<Version>` в `src/ANCADLandscape/ANCADLandscape.csproj` (версия подставляется в
+   `AppVersion` пакета `PackageContents.xml` и в имена архивов автоматически).
+2. Если добавлены новые команды (`[CommandMethod]`), перечислите их в `<Commands>` файла
+   `installer_acad/PackageContents.xml` — проверка релиза сверяет этот список с исходным кодом.
+3. Влейте изменения в `main` — будет создан выпуск `v<версия>` с архивами
+   `ANCADLandscape-manual-install-v<версия>.zip`, `ANCADLandscape-AutoCAD2020-2024-v<версия>.zip`
+   и `release-manifest.txt` (SHA256). Если выпуск с такой версией уже существует, публикация пропускается.
+   Выпуск также можно создать тегом `v<версия>` или ручным запуском workflow.
+
+Локальная сборка архивов (нужен PowerShell 7):
+
+```powershell
+dotnet build src/ANCADLandscape/ANCADLandscape.csproj -c Release
+./scripts/package-release.ps1          # версия берётся из ANCADLandscape.csproj
+./scripts/test-release-package.ps1     # на Windows можно добавить -RunInstall
+```
+
+Результат — папка `release/v<версия>/`.
