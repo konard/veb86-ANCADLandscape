@@ -333,6 +333,75 @@ namespace ANCADLandscape.Tests
         }
 
         /// <summary>
+        /// Трассы со слоя «ТРАССЫ» чертежа examples/sample-survey-points.dxf (см. add_profile_traces в
+        /// examples/generate_sample_dxf.py) на поверхности, построенной по этим отметкам с лимитом ребра 15 м.
+        /// </summary>
+        [Fact]
+        public void Calculate_SampleDrawingTraces_MatchExpectedProfiles()
+        {
+            TinMeshData mesh = TinSurfaceBuilder.Triangulate(
+                TinSurfaceBuilder.Deduplicate(SampleSurveyTests.LoadSample(), out _),
+                15.0);
+
+            // 1. Полилиния по оси коридора — одна дуга радиусом 400 м от пикета 0 до пикета 400.
+            PlanPoint start = SampleAxisPoint(0.0, 0.0);
+            var axis = new List<PlanPoint> { start };
+            axis.AddRange(ProfileCalculator.ApproximateArc(start, SampleAxisPoint(400.0, 0.0), Math.Tan(1.0 / 4.0), ProfileCalculator.ArcChordStep));
+
+            ProfileResult axisProfile = ProfileCalculator.Calculate(mesh.Vertices, mesh.TriangleIndices, axis);
+
+            Assert.Equal(400.0, axisProfile.TotalLength, 2);
+            Assert.Single(axisProfile.Segments);
+            foreach (ProfilePoint point in axisProfile.Segments[0])
+            {
+                // Отметки съёмки округлены до 0.01, между поперечниками — линейная интерполяция TIN.
+                Assert.True(
+                    Math.Abs(SampleElevation(point.Distance, 0.0) - point.Elevation) <= 0.02,
+                    "Пикет " + point.Distance + ": " + point.Elevation);
+            }
+
+            Assert.Equal(150.0, axisProfile.Datum);
+            AssertProfileMatchesSurface(mesh, axis, axisProfile);
+
+            // 2. Отрезок — хорда коридора: в средней части проходит вне поверхности.
+            var chord = new List<PlanPoint> { SampleAxisPoint(5.0, 0.0), SampleAxisPoint(390.0, 0.0) };
+            ProfileResult chordProfile = ProfileCalculator.Calculate(mesh.Vertices, mesh.TriangleIndices, chord);
+
+            Assert.Equal(2, chordProfile.Segments.Count);
+            Assert.InRange(chordProfile.CoveredLength, 1.0, chordProfile.TotalLength / 2.0);
+            AssertProfileMatchesSurface(mesh, chord, chordProfile);
+
+            // 3. Поперечник шириной 30 м на пикете 200: поверхность — только в средних 20 м.
+            var cross = new List<PlanPoint> { SampleAxisPoint(200.0, -15.0), SampleAxisPoint(200.0, 0.0), SampleAxisPoint(200.0, 15.0) };
+            ProfileResult crossProfile = ProfileCalculator.Calculate(mesh.Vertices, mesh.TriangleIndices, cross);
+
+            IReadOnlyList<ProfilePoint> covered = Assert.Single(crossProfile.Segments);
+            Assert.Equal(30.0, crossProfile.TotalLength, 6);
+            Assert.Equal(5.0, covered.First().Distance, 3);
+            Assert.Equal(25.0, covered.Last().Distance, 3);
+            Assert.Equal(2, crossProfile.StationsOutsideSurface);
+            ProfilePoint middle = Assert.Single(covered, p => Math.Abs(p.Distance - 15.0) < 1e-3);
+            Assert.Equal(Math.Round(SampleElevation(200.0, 0.0), 2), middle.Elevation, 6);
+            AssertProfileMatchesSurface(mesh, cross, crossProfile);
+        }
+
+        /// <summary>Точка коридора съёмки (как axis_point в examples/generate_sample_dxf.py).</summary>
+        private static PlanPoint SampleAxisPoint(double station, double offset)
+        {
+            const double radius = 400.0;
+            double angle = station / radius;
+            return new PlanPoint(
+                452000.0 + radius * Math.Sin(angle) - Math.Sin(angle) * offset,
+                7301000.0 + radius * (1.0 - Math.Cos(angle)) + Math.Cos(angle) * offset);
+        }
+
+        /// <summary>Рельеф тестовой съёмки (как elevation в examples/generate_sample_dxf.py).</summary>
+        private static double SampleElevation(double station, double offset)
+        {
+            return 150.0 + 0.02 * station + 0.5 * Math.Sin(station / 40.0) + 0.002 * offset * offset / 10.0;
+        }
+
+        /// <summary>
         /// Независимая проверка перебором всех треугольников: внутри каждого участка профиль совпадает с
         /// поверхностью и в пикетах, и между ними (значит, учтены все изломы), а участки трассы между
         /// участками профиля действительно проходят вне граней.
